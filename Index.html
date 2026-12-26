@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tomorrow's Lock-In</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      max-width: 580px;
+      margin: 36px auto;
+      padding: 0 16px 48px;
+      background: #0f172a;
+      color: #f8fafc;
+    }
+    h1 { margin: 0 0 4px; font-size: 1.7rem; }
+    .subtitle { color: #94a3b8; margin: 0 0 16px; font-size: 0.95rem; }
+
+    .banner {
+      padding: 12px 14px;
+      border-radius: 10px;
+      margin-bottom: 20px;
+      font-weight: 600;
+      font-size: 0.95rem;
+    }
+    .banner.locked {
+      background: rgba(239, 68, 68, 0.15);
+      border: 1px solid #ef4444;
+      color: #fca5a5;
+    }
+    .banner.ready {
+      background: rgba(34, 197, 94, 0.15);
+      border: 1px solid #22c55e;
+      color: #86efac;
+    }
+
+    .card {
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 12px;
+      padding: 16px;
+      margin-bottom: 18px;
+    }
+    .card-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      margin-bottom: 12px;
+    }
+    .card-header h2 { margin: 0; font-size: 1.1rem; }
+    .date-tag { color: #94a3b8; font-size: 0.85rem; }
+
+    form { display: flex; gap: 8px; margin-bottom: 12px; }
+    input[type="text"] {
+      flex: 1;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid #475569;
+      background: #0f172a;
+      color: #fff;
+      font-size: 0.95rem;
+    }
+    button {
+      padding: 10px 14px;
+      border-radius: 8px;
+      border: none;
+      background: #3b82f6;
+      color: #fff;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:hover { background: #2563eb; }
+
+    ul { list-style: none; padding: 0; margin: 0; }
+    li {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 12px;
+      border-radius: 8px;
+      background: #0f172a;
+      margin-bottom: 8px;
+    }
+    li.done span { text-decoration: line-through; color: #64748b; }
+    .task-left { display: flex; align-items: center; gap: 10px; }
+    .empty { color: #64748b; font-size: 0.9rem; padding: 6px 2px; }
+    .delete-btn {
+      background: transparent;
+      color: #94a3b8;
+      padding: 4px 8px;
+      font-size: 0.9rem;
+    }
+    .delete-btn:hover { color: #ef4444; background: transparent; }
+
+    .footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-top: 8px;
+      font-size: 0.85rem;
+      color: #94a3b8;
+    }
+    .ghost-btn {
+      background: transparent;
+      border: 1px solid #475569;
+      color: #cbd5e1;
+      padding: 6px 10px;
+      font-size: 0.8rem;
+    }
+    .ghost-btn:hover { background: #1e293b; }
+  </style>
+</head>
+<body>
+  <h1>Tomorrow's Lock-In</h1>
+  <p class="subtitle">Tick today's promises. Lock in tomorrow's before you sleep.</p>
+
+  <div id="status-banner" class="banner locked"></div>
+
+  <section class="card">
+    <div class="card-header">
+      <h2>1. Today's Check-In</h2>
+      <span class="date-tag" id="today-label"></span>
+    </div>
+    <ul id="today-list"></ul>
+    <div class="footer" id="today-stats"></div>
+  </section>
+
+  <section class="card">
+    <div class="card-header">
+      <h2>2. Tomorrow's Lock-In (Compulsory)</h2>
+      <span class="date-tag" id="tomorrow-label"></span>
+    </div>
+    <form id="tomorrow-form">
+      <input id="tomorrow-input" type="text" placeholder="Commit to a task for tomorrow..." required />
+      <button type="submit">Add</button>
+    </form>
+    <ul id="tomorrow-list"></ul>
+  </section>
+
+  <div class="footer">
+    <span id="sim-status">Live date mode</span>
+    <div>
+      <button class="ghost-btn" id="preview-btn" type="button">Preview Tomorrow →</button>
+      <button class="ghost-btn" id="reset-day-btn" type="button" style="display:none;">Back to Today</button>
+    </div>
+  </div>
+
+  <script>
+    const STORAGE_KEY = "tomorrow_lockin_v1";
+    let dayOffset = 0;
+
+    // Data shape: { "2026-12-26": [{ id, text, done }], ... }
+    let db = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+
+    function getDateKey(offsetDays = 0) {
+      const d = new Date();
+      d.setDate(d.getDate() + offsetDays);
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, "0");
+      const day = String(d.getDate()).padStart(2, "0");
+      return `${y}-${m}-${day}`;
+    }
+
+    function formatLabel(offsetDays = 0) {
+      const d = new Date();
+      d.setDate(d.getDate() + offsetDays);
+      return d.toLocaleDateString(undefined, {
+        weekday: "short", month: "short", day: "numeric"
+      });
+    }
+
+    function save() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
+    }
+
+    function render() {
+      const todayKey = getDateKey(dayOffset);
+      const tomorrowKey = getDateKey(dayOffset + 1);
+
+      const todayTasks = db[todayKey] || [];
+      const tomorrowTasks = db[tomorrowKey] || [];
+
+      document.getElementById("today-label").textContent = formatLabel(dayOffset);
+      document.getElementById("tomorrow-label").textContent = formatLabel(dayOffset + 1);
+
+      // Banner enforcing compulsory rule
+      const banner = document.getElementById("status-banner");
+      if (tomorrowTasks.length === 0) {
+        banner.className = "banner locked";
+        banner.textContent = "Mandatory: You haven't locked in tomorrow's to-do list yet.";
+      } else {
+        banner.className = "banner ready";
+        banner.textContent = `Tomorrow is locked in (${tomorrowTasks.length} task${tomorrowTasks.length > 1 ? "s" : ""}). You're good to wrap up today.`;
+      }
+
+      // Render Today's Check-In
+      const todayList = document.getElementById("today-list");
+      todayList.innerHTML = "";
+      if (todayTasks.length === 0) {
+        const empty = document.createElement("div");
+        empty.className = "empty";
+        empty.textContent = "Nothing was planned for today. Make sure you lock in tomorrow below.";
+        todayList.appendChild(empty);
+      } else {
+        todayTasks.forEach((task) => {
+          const li = document.createElement("li");
+          if (task.done) li.classList.add("done");
+
+          const left = document.createElement("div");
+          left.className = "task-left";
+
+          const cb = document.createElement("input");
+          cb.type = "checkbox";
+          cb.checked = task.done;
+          cb.addEventListener("change", () => {
+            task.done = cb.checked;
+            save();
+            render();
+          });
+
+          const span = document.createElement("span");
+          span.textContent = task.text;
+          left.append(cb, span);
+          li.append(left);
+          todayList.appendChild(li);
+        });
+      }
+
+      const doneCount = todayTasks.filter(t => t.done).length;
+      document.getElementById("today-stats").textContent =
+        todayTasks.length > 0 ? `Completed: ${doneCount} / ${todayTasks.length}` : "";
+
+      // Render Tomorrow's Lock-In
+      const tomorrowList = document.getElementById("tomorrow-list");
+      tomorrowList.innerHTML = "";
+      if (tomorrowTasks.length === 0) {
+        const empty = document.createElement("div");
+        empty.className = "empty";
+        empty.textContent = "No tasks locked in for tomorrow yet.";
+        tomorrowList.appendChild(empty);
+      } else {
+        tomorrowTasks.forEach((task) => {
+          const li = document.createElement("li");
+          const span = document.createElement("span");
+          span.textContent = task.text;
+
+          const del = document.createElement("button");
+          del.className = "delete-btn";
+          del.textContent = "✕";
+          del.addEventListener("click", () => {
+            db[tomorrowKey] = db[tomorrowKey].filter(t => t.id !== task.id);
+            save();
+            render();
+          });
+
+          li.append(span, del);
+          tomorrowList.appendChild(li);
+        });
+      }
+
+      // Preview controls
+      document.getElementById("sim-status").textContent =
+        dayOffset === 0 ? "Live date mode" : `Previewing +${dayOffset} day(s)`;
+      document.getElementById("reset-day-btn").style.display =
+        dayOffset === 0 ? "none" : "inline-block";
+    }
+
+    document.getElementById("tomorrow-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const input = document.getElementById("tomorrow-input");
+      const text = input.value.trim();
+      if (!text) return;
+
+      const tomorrowKey = getDateKey(dayOffset + 1);
+      if (!db[tomorrowKey]) db[tomorrowKey] = [];
+      db[tomorrowKey].push({ id: crypto.randomUUID(), text, done: false });
+      input.value = "";
+      save();
+      render();
+    });
+
+    document.getElementById("preview-btn").addEventListener("click", () => {
+      dayOffset += 1;
+      render();
+    });
+
+    document.getElementById("reset-day-btn").addEventListener("click", () => {
+      dayOffset = 0;
+      render();
+    });
+
+    render();
+  </script>
+</body>
+</html>
